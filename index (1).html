@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Two-player ping pong</title>
+<meta name="claude:search" content="A two-player ping pong game for one or two phones, similar to Pong. Each player drags a paddle at one end of the screen, and the first to seven points wins. It looks like a blue table seen from above.">
+<style>
+:root{color-scheme:dark;--table:#12549a;--line:#eef5ff;--ball:#ff9d1e;--top:#e8413c;--bot:#ffd23f}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--table);overscroll-behavior:none}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);font-family:system-ui,sans-serif;color:var(--line)}
+#wrap{position:relative;width:100%;height:100%;max-width:520px;margin:auto}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(6,30,60,.85);text-align:center;padding:24px}
+#menu[hidden]{display:none}
+h1{font-size:2rem}
+button{margin:2px;font:700 1.2rem system-ui,sans-serif;padding:14px 36px;border:0;border-radius:40px;background:var(--ball);color:#231300}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="c"></canvas>
+<div id="menu">
+<h1 id="title">Ping pong</h1>
+<p id="msg">Drag your paddle. First to 7 wins.</p>
+<button id="local">Play on one phone</button>
+<button id="host">Two phones: create game</button>
+<button id="join">Two phones: join game</button>
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+(()=>{
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),menu=$('menu');
+const W=100,H=170,R=2.4,PW=26,PH=3.5;
+let tgt=50,ex=0,ey=0,cl=null,out=null,seen=0,timer=0,k=1,ox=0,oy=0,mode=null,over=true,wait=0,last=0,sent=0;
+let g={a:50,b:50,x:50,y:85,sa:0,sb:0,on:0},v={x:0,y:0};
+function size(){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;k=Math.min(w/W,h/H);ox=(w-W*k)/2;oy=(h-H*k)/2;x.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+function say(t,m){$('title').textContent=t;$('msg').textContent=m;menu.hidden=false}
+function serve(dir){g.x=50;g.y=85;v.x=(Math.random()-.5)*60;v.y=dir*90;wait=1}
+function start(){g.sa=g.sb=0;g.on=1;over=false;serve(Math.random()<.5?1:-1);menu.hidden=true}
+function move(e){e.preventDefault();const r=c.getBoundingClientRect(),px=Math.max(PW/2,Math.min(W-PW/2,(e.clientX-r.left-ox)/k)),upper=e.clientY-r.top<r.height/2;
+ if(mode==='guest')g.b=W-px;else if(mode==='host')g.a=px;else if(upper)g.b=px;else g.a=px}
+c.addEventListener('pointerdown',move);c.addEventListener('pointermove',move);
+function hit(px,dir){const s=Math.min(Math.hypot(v.x,v.y)*1.06,220),a=Math.max(-1,Math.min(1,(g.x-px)/(PW/2)));v.x=Math.sin(a)*s;v.y=dir*Math.cos(a)*s}
+function point(who){g[who]++;if(g[who]>=7){g.on=0;over=true;say((who==='sa'?'Yellow':'Red')+' wins','Yellow '+g.sa+', red '+g.sb+'. Tap a button to play again.')}else serve(who==='sa'?-1:1)}
+function step(dt){if(wait>0){wait-=dt;return}
+ g.x+=v.x*dt;g.y+=v.y*dt;
+ if(g.x<R){g.x=R;v.x=Math.abs(v.x)}if(g.x>W-R){g.x=W-R;v.x=-Math.abs(v.x)}
+ if(v.y<0&&g.y-R<=10+PH&&g.y>10&&Math.abs(g.x-g.b)<PW/2+R){g.y=10+PH+R;hit(g.b,1)}
+ if(v.y>0&&g.y+R>=160-PH&&g.y<160&&Math.abs(g.x-g.a)<PW/2+R){g.y=160-PH-R;hit(g.a,-1)}
+ if(mode==='guest')return;if(g.y<-R)point('sa');else if(g.y>H+R)point('sb')}
+function draw(){x.clearRect(0,0,c.width,c.height);x.save();x.translate(ox,oy);x.scale(k,k);
+ const f=mode==='guest';if(f){x.translate(W,H);x.rotate(Math.PI)}
+ x.strokeStyle='#eef5ff';x.lineWidth=1;x.strokeRect(1,1,W-2,H-2);x.setLineDash([3,2]);x.beginPath();x.moveTo(0,85);x.lineTo(W,85);x.stroke();x.setLineDash([]);
+ x.fillStyle='#e8413c';x.fillRect(g.b-PW/2,10,PW,PH);x.fillStyle='#ffd23f';x.fillRect(g.a-PW/2,160-PH,PW,PH);
+ x.fillStyle='#ff9d1e';x.beginPath();x.arc(g.x+ex,g.y+ey,R,0,7);x.fill();
+ x.font='700 12px system-ui';x.textAlign='center';
+ [[g.sa,88,102,'#ffd23f'],[g.sb,12,68,'#ff7a75']].forEach(([n,px,py,col])=>{x.save();x.translate(px,py);if(f)x.rotate(Math.PI);x.fillStyle=col;x.fillText(n,0,4);x.restore()});
+ x.restore()}
+function net(t){if(!cl||!cl.connected||t-sent<50)return;sent=t;
+ if(seen&&Date.now()-seen>5000){seen=0;g.on=0;say('Waiting','The other phone stopped responding. Keep both screens on.')}
+ cl.publish(out,JSON.stringify(mode==='host'?{g:g,v:v,w:wait}:{b:g.b}))}
+function data(d){const back=!seen;seen=Date.now();clearTimeout(timer);
+ if(mode==='host'){if(Number.isFinite(d.b))tgt=d.b;
+  if(back){if(g.sa||g.sb){if(g.sa<7&&g.sb<7){g.on=1;menu.hidden=true}}else start()}}
+ else if(d.g){const mine=g.b,pa=g.a,px=g.x+ex,py=g.y+ey;for(const key in g)if(Number.isFinite(d.g[key]))g[key]=d.g[key];g.b=mine;tgt=g.a;g.a=pa;
+  if(d.v){v.x=+d.v.x||0;v.y=+d.v.y||0;wait=+d.w||0}ex=px-g.x;ey=py-g.y;if(Math.hypot(ex,ey)>20)ex=ey=0;
+  if(g.on)menu.hidden=true;else if(g.sa>=7||g.sb>=7)say((g.sa>=7?'Yellow':'Red')+' wins','To play again, create and join a new game.')}}
+function reset(){tgt=50;ex=ey=0;clearTimeout(timer);if(cl)cl.end(true);cl=null;seen=0;g.on=0;over=true;g.sa=g.sb=0}
+function open(code){if(!window.mqtt)return say('Could not load','Check your internet and reload the page.');
+ const base='myping-7f3k/'+code+'/';out=base+(mode==='host'?'h':'g');
+ cl=mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+ cl.on('connect',()=>{clearTimeout(timer);cl.subscribe(base+(mode==='host'?'g':'h'));
+  if(mode==='host')say('Game code: '+code,'On the other phone, tap Join game and type this code.');
+  else{say('Looking for game '+code,'Keep the game open on the other phone.');clearTimeout(timer);
+   timer=setTimeout(()=>say('No game found','Check the code and that the other phone shows it, then join again.'),10000)}});
+ cl.on('message',(topic,m)=>{try{data(JSON.parse(m))}catch(e){}});
+ say('Connecting','Please wait.');
+ timer=setTimeout(()=>say('Server not reached','Try mobile data or a different Wi-Fi, then try again.'),10000);}
+function loop(t){const dt=Math.min((t-last)/1000,.03);last=t;net(t);const q=Math.min(1,dt*18);if(mode==='host')g.b+=(tgt-g.b)*q;if(mode==='guest')g.a+=(tgt-g.a)*q;ex*=1-q/2;ey*=1-q/2;
+ if(g.on&&(mode!=='guest'||Date.now()-seen<600))step(dt);draw();requestAnimationFrame(loop)}
+$('local').onclick=()=>{reset();mode='local';start()};
+$('host').onclick=()=>{reset();mode='host';open(String(Math.floor(1000+Math.random()*9000)))};
+$('join').onclick=()=>{const code=prompt('Enter the 4-digit game code');if(!code)return;reset();mode='guest';open(code.trim())};
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
