@@ -25,6 +25,8 @@ button{margin:2px;font:700 1.2rem system-ui,sans-serif;padding:14px 36px;border:
 <h1 id="title">Ping pong</h1>
 <p id="msg">Drag your paddle. First to 7 wins.</p>
 <button id="local">Play on one phone</button>
+<button id="test" style="font-size:.95rem;padding:8px 22px;background:#cfe3ff">Test server speed</button>
+<select id="srv" aria-label="Server" style="font-size:1.05rem;padding:10px;border-radius:12px;border:0"><option value="1">Server 1</option><option value="2">Server 2</option><option value="3">Server 3</option></select>
 <button id="host">Two phones: create game</button>
 <button id="join">Two phones: join game</button>
 </div>
@@ -34,7 +36,7 @@ button{margin:2px;font:700 1.2rem system-ui,sans-serif;padding:14px 36px;border:
 (()=>{
 const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),menu=$('menu');
 const W=100,H=170,R=2.4,PW=26,PH=3.5;
-let hasOff=0,offset=0,bestDl=1e9,bestAt=0,echoR=0,miss=0,lh=0,hm=0,lastHid=0,rtt=0,echo=0,tgt=50,ex=0,ey=0,cl=null,out=null,seen=0,timer=0,k=1,ox=0,oy=0,mode=null,over=true,wait=0,last=0,sent=0;
+let hr=0,hasOff=0,offset=0,bestDl=1e9,bestAt=0,echoR=0,miss=0,lh=0,hm=0,lastHid=0,rtt=0,echo=0,tgt=50,ex=0,ey=0,cl=null,out=null,seen=0,timer=0,k=1,ox=0,oy=0,mode=null,over=true,wait=0,last=0,sent=0;
 let g={a:50,b:50,x:50,y:85,sa:0,sb:0,on:0},v={x:0,y:0};
 function size(){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;k=Math.min(w/W,h/H);ox=(w-W*k)/2;oy=(h-H*k)/2;x.setTransform(d,0,0,d,0,0)}
 addEventListener('resize',size);size();
@@ -59,8 +61,8 @@ function draw(){x.clearRect(0,0,c.width,c.height);x.save();x.translate(ox,oy);x.
  x.fillStyle='#ff9d1e';x.beginPath();x.arc(g.x+ex,g.y+ey,R,0,7);x.fill();
  x.font='700 12px system-ui';x.textAlign='center';
  [[g.sa,88,102,'#ffd23f'],[g.sb,12,68,'#ff7a75']].forEach(([n,px,py,col])=>{x.save();x.translate(px,py);if(f)x.rotate(Math.PI);x.fillStyle=col;x.fillText(n,0,4);x.restore()});
- x.restore();if(mode==='guest'&&rtt){x.fillStyle='#bcd';x.font='11px system-ui';x.textAlign='left';x.fillText('ping '+rtt+' ms',8,14)}}
-function net(t){if(!cl||!cl.connected||t-sent<33)return;sent=t;
+ x.restore();const pg=mode==='guest'?rtt:mode==='host'?hr:0;if(pg){x.fillStyle='#bcd';x.font='11px system-ui';x.textAlign='left';x.fillText('ping '+pg+' ms',8,14)}}
+function net(t){if(!cl||!cl.connected||t-sent<40)return;sent=t;
  if(seen&&Date.now()-seen>5000){seen=0;g.on=0;say('Waiting','The other phone stopped responding. Keep both screens on.')}
  cl.publish(out,JSON.stringify(mode==='host'?{g:g,v:v,w:wait,e:echo,r2:echoR,ht:Date.now()}:{b:g.b,t:Date.now(),r:rtt,h:(Date.now()-lh<500?hm:0)},(k,n)=>typeof n==='number'?Math.round(n*10)/10:n))}
 function sync(d){const n=Date.now();
@@ -68,7 +70,7 @@ function sync(d){const n=Date.now();
   if(!hasOff||dl<=bestDl+8||n-bestAt>4000){bestDl=dl;offset=of;bestAt=n;hasOff=1}}
  return hasOff?Math.max(0,Math.min(400,n+offset-d.ht)):(rtt||100)/2+17}
 function data(d){const back=!seen;seen=Date.now();clearTimeout(timer);
- if(mode==='host'){if(Number.isFinite(d.b))tgt=d.b;if(d.t){echo=d.t;echoR=Date.now()}
+ if(mode==='host'){if(Number.isFinite(d.b))tgt=d.b;if(d.r)hr=+d.r;if(d.t){echo=d.t;echoR=Date.now()}
   if(d.h&&Number.isFinite(d.h.id)&&d.h.id!==lastHid){lastHid=d.h.id;const h=d.h;
    if(Number.isFinite(h.x+h.y+h.vx+h.vy)&&Math.hypot(h.vx,h.vy)<400&&g.on&&v.y<=0&&g.y<70){const L=Math.min((+d.r||100)/2000,.25);g.x=Math.max(R,Math.min(W-R,h.x+h.vx*L));g.y=h.y+h.vy*L;v.x=h.vx;v.y=h.vy;miss=0;sent=0}}
   if(back){if(g.sa||g.sb){if(g.sa<7&&g.sb<7){g.on=1;menu.hidden=true}}else start()}}
@@ -79,7 +81,7 @@ function data(d){const back=!seen;seen=Date.now();clearTimeout(timer);
 function reset(){hasOff=0;bestDl=1e9;tgt=50;ex=ey=0;clearTimeout(timer);if(cl)cl.end(true);cl=null;seen=0;g.on=0;over=true;g.sa=g.sb=0}
 function open(code){if(!window.mqtt)return say('Could not load','Check your internet and reload the page.');
  const base='myping-7f3k/'+code+'/';out=base+(mode==='host'?'h':'g');
- cl=mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+ cl=mqtt.connect(['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'][(+code[0]||1)-1]||'wss://broker.emqx.io:8084/mqtt');
  cl.on('connect',()=>{clearTimeout(timer);cl.subscribe(base+(mode==='host'?'g':'h'));
   if(mode==='host')say('Game code: '+code,'On the other phone, tap Join game and type this code.');
   else{say('Looking for game '+code,'Keep the game open on the other phone.');clearTimeout(timer);
@@ -89,8 +91,23 @@ function open(code){if(!window.mqtt)return say('Could not load','Check your inte
  timer=setTimeout(()=>say('Server not reached','Try mobile data or a different Wi-Fi, then try again.'),10000);}
 function loop(t){const dt=Math.min((t-last)/1000,.03);last=t;net(t);const q=Math.min(1,dt*18);if(mode==='host')g.b+=(tgt-g.b)*q;if(mode==='guest')g.a+=(tgt-g.a)*q;ex*=1-q/2;ey*=1-q/2;
  if(g.on&&(mode!=='guest'||Date.now()-seen<600))step(dt);draw();requestAnimationFrame(loop)}
+const SV=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
+let testing=0;
+function probe(i,res,done){const o=$('srv').options[i],nm='Server '+(i+1);let fin=0,n=0,sum=0,t0=0,c2=null;
+ const end=()=>{if(fin)return;fin=1;clearTimeout(to);try{c2&&c2.end(true)}catch(e){}
+  res[i]=n?Math.round(sum/n):1e9;o.textContent=nm+(n?' \u2014 '+res[i]+' ms':' \u2014 not reachable');done()};
+ const to=setTimeout(end,9000);o.textContent=nm+' \u2014 testing...';
+ if(!window.mqtt)return end();
+ const topic='myping-7f3k/probe/'+Math.random().toString(36).slice(2),ping=()=>{t0=performance.now();c2.publish(topic,'x')};
+ c2=mqtt.connect(SV[i],{connectTimeout:6000,reconnectPeriod:0});
+ c2.on('connect',()=>c2.subscribe(topic,ping));
+ c2.on('message',()=>{n++;sum+=performance.now()-t0;if(n<4)ping();else end()});
+ c2.on('error',end);c2.on('close',end)}
+function testAll(){if(testing)return;testing=1;const res=[];let d=0;
+ for(let i=0;i<3;i++)probe(i,res,()=>{if(++d===3){testing=0;const b=res.indexOf(Math.min(...res));if(res[b]<1e9)$('srv').selectedIndex=b}})}
+$('test').onclick=testAll;testAll();
 $('local').onclick=()=>{reset();mode='local';start()};
-$('host').onclick=()=>{reset();mode='host';open(String(Math.floor(1000+Math.random()*9000)))};
+$('host').onclick=()=>{reset();mode='host';open($('srv').value+String(Math.floor(100+Math.random()*900)))};
 $('join').onclick=()=>{const code=prompt('Enter the 4-digit game code');if(!code)return;reset();mode='guest';open(code.trim())};
 requestAnimationFrame(loop);
 })();
