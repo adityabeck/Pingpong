@@ -34,22 +34,22 @@ button{margin:2px;font:700 1.2rem system-ui,sans-serif;padding:14px 36px;border:
 (()=>{
 const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),menu=$('menu');
 const W=100,H=170,R=2.4,PW=26,PH=3.5;
-let tgt=50,ex=0,ey=0,cl=null,out=null,seen=0,timer=0,k=1,ox=0,oy=0,mode=null,over=true,wait=0,last=0,sent=0;
+let rtt=0,echo=0,tgt=50,ex=0,ey=0,cl=null,out=null,seen=0,timer=0,k=1,ox=0,oy=0,mode=null,over=true,wait=0,last=0,sent=0;
 let g={a:50,b:50,x:50,y:85,sa:0,sb:0,on:0},v={x:0,y:0};
 function size(){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;k=Math.min(w/W,h/H);ox=(w-W*k)/2;oy=(h-H*k)/2;x.setTransform(d,0,0,d,0,0)}
 addEventListener('resize',size);size();
 function say(t,m){$('title').textContent=t;$('msg').textContent=m;menu.hidden=false}
-function serve(dir){g.x=50;g.y=85;v.x=(Math.random()-.5)*60;v.y=dir*90;wait=1}
+function serve(dir){sent=0;g.x=50;g.y=85;v.x=(Math.random()-.5)*60;v.y=dir*90;wait=1}
 function start(){g.sa=g.sb=0;g.on=1;over=false;serve(Math.random()<.5?1:-1);menu.hidden=true}
 function move(e){e.preventDefault();const r=c.getBoundingClientRect(),px=Math.max(PW/2,Math.min(W-PW/2,(e.clientX-r.left-ox)/k)),upper=e.clientY-r.top<r.height/2;
  if(mode==='guest')g.b=W-px;else if(mode==='host')g.a=px;else if(upper)g.b=px;else g.a=px}
 c.addEventListener('pointerdown',move);c.addEventListener('pointermove',move);
-function hit(px,dir){const s=Math.min(Math.hypot(v.x,v.y)*1.06,220),a=Math.max(-1,Math.min(1,(g.x-px)/(PW/2)));v.x=Math.sin(a)*s;v.y=dir*Math.cos(a)*s}
+function hit(px,dir){sent=0;const s=Math.min(Math.hypot(v.x,v.y)*1.06,220),a=Math.max(-1,Math.min(1,(g.x-px)/(PW/2)));v.x=Math.sin(a)*s;v.y=dir*Math.cos(a)*s}
 function point(who){g[who]++;if(g[who]>=7){g.on=0;over=true;say((who==='sa'?'Yellow':'Red')+' wins','Yellow '+g.sa+', red '+g.sb+'. Tap a button to play again.')}else serve(who==='sa'?-1:1)}
 function step(dt){if(wait>0){wait-=dt;return}
  g.x+=v.x*dt;g.y+=v.y*dt;
  if(g.x<R){g.x=R;v.x=Math.abs(v.x)}if(g.x>W-R){g.x=W-R;v.x=-Math.abs(v.x)}
- if(v.y<0&&g.y-R<=10+PH&&g.y>10&&Math.abs(g.x-g.b)<PW/2+R){g.y=10+PH+R;hit(g.b,1)}
+ if(v.y<0&&g.y-R<=10+PH&&g.y>10&&Math.abs(g.x-g.b)<PW/2+R+(mode==='host'?3:0)){g.y=10+PH+R;hit(g.b,1)}
  if(v.y>0&&g.y+R>=160-PH&&g.y<160&&Math.abs(g.x-g.a)<PW/2+R){g.y=160-PH-R;hit(g.a,-1)}
  if(mode==='guest')return;if(g.y<-R)point('sa');else if(g.y>H+R)point('sb')}
 function draw(){x.clearRect(0,0,c.width,c.height);x.save();x.translate(ox,oy);x.scale(k,k);
@@ -59,15 +59,15 @@ function draw(){x.clearRect(0,0,c.width,c.height);x.save();x.translate(ox,oy);x.
  x.fillStyle='#ff9d1e';x.beginPath();x.arc(g.x+ex,g.y+ey,R,0,7);x.fill();
  x.font='700 12px system-ui';x.textAlign='center';
  [[g.sa,88,102,'#ffd23f'],[g.sb,12,68,'#ff7a75']].forEach(([n,px,py,col])=>{x.save();x.translate(px,py);if(f)x.rotate(Math.PI);x.fillStyle=col;x.fillText(n,0,4);x.restore()});
- x.restore()}
-function net(t){if(!cl||!cl.connected||t-sent<50)return;sent=t;
+ x.restore();if(mode==='guest'&&rtt){x.fillStyle='#bcd';x.font='11px system-ui';x.textAlign='left';x.fillText('ping '+rtt+' ms',8,14)}}
+function net(t){if(!cl||!cl.connected||t-sent<33)return;sent=t;
  if(seen&&Date.now()-seen>5000){seen=0;g.on=0;say('Waiting','The other phone stopped responding. Keep both screens on.')}
- cl.publish(out,JSON.stringify(mode==='host'?{g:g,v:v,w:wait}:{b:g.b}))}
+ cl.publish(out,JSON.stringify(mode==='host'?{g:g,v:v,w:wait,e:echo}:{b:g.b,t:Date.now()},(k,n)=>typeof n==='number'?Math.round(n*10)/10:n))}
 function data(d){const back=!seen;seen=Date.now();clearTimeout(timer);
- if(mode==='host'){if(Number.isFinite(d.b))tgt=d.b;
+ if(mode==='host'){if(Number.isFinite(d.b))tgt=d.b;if(d.t)echo=d.t;
   if(back){if(g.sa||g.sb){if(g.sa<7&&g.sb<7){g.on=1;menu.hidden=true}}else start()}}
  else if(d.g){const mine=g.b,pa=g.a,px=g.x+ex,py=g.y+ey;for(const key in g)if(Number.isFinite(d.g[key]))g[key]=d.g[key];g.b=mine;tgt=g.a;g.a=pa;
-  if(d.v){v.x=+d.v.x||0;v.y=+d.v.y||0;wait=+d.w||0}ex=px-g.x;ey=py-g.y;if(Math.hypot(ex,ey)>20)ex=ey=0;
+  if(d.v){v.x=+d.v.x||0;v.y=+d.v.y||0;wait=+d.w||0}if(d.e){const m=Date.now()-d.e;rtt=Math.round(rtt?.7*rtt+.3*m:m)}ex=px-g.x;ey=py-g.y;if(Math.hypot(ex,ey)>20)ex=ey=0;
   if(g.on)menu.hidden=true;else if(g.sa>=7||g.sb>=7)say((g.sa>=7?'Yellow':'Red')+' wins','To play again, create and join a new game.')}}
 function reset(){tgt=50;ex=ey=0;clearTimeout(timer);if(cl)cl.end(true);cl=null;seen=0;g.on=0;over=true;g.sa=g.sb=0}
 function open(code){if(!window.mqtt)return say('Could not load','Check your internet and reload the page.');
